@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pruebas Unitarias · SCARLETTE CV (13 Comandos + STOP)</title>
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" crossorigin="anonymous">
+  <link rel="stylesheet" href="../css/styles.css">
+</head>
+<body class="p-3">
+  <main class="container-lg">
+    <div class="glass-card p-4">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+          <h1 class="h5 m-0 text-white">Pruebas Unitarias con Landmarks Sintéticos (13 Movimientos + STOP)</h1>
+          <p class="small text-muted-cv m-0">Verifica <code>js/gesture-engine.js</code> y <code>js/command-controller.js</code> sin cámara ni red.</p>
+        </div>
+        <span id="summary-badge" class="state-badge state-local">Ejecutando...</span>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-dark table-sm align-middle cv-table m-0">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Caso de prueba</th>
+              <th>Resultado</th>
+              <th>Detalle</th>
+            </tr>
+          </thead>
+          <tbody id="results-body"></tbody>
+        </table>
+      </div>
+      <div class="mt-3">
+        <a href="../index.html" class="btn btn-sm cv-btn-outline">← Volver a SCARLETTE CV</a>
+      </div>
+    </div>
+  </main>
+
+  <script type="module">
+    import {
+      analyzeSingleHand,
+      createDefaultGestureConfig,
+      createNeutralCalibration,
+      evaluateHands
+    } from "../js/gesture-engine.js";
+    import { CommandController, CONTROL_STATES } from "../js/command-controller.js";
+
+    function assertEqual(actual, expected, label = "") {
+      if (actual !== expected) {
+        throw new Error(`${label ? label + ": " : ""}esperado ${JSON.stringify(expected)}, obtenido ${JSON.stringify(actual)}`);
+      }
+    }
+
+    function buildSyntheticHand({
+      wristX = 0.5,
+      wristY = 0.56,
+      palmLength = 0.14,
+      tiltDeg = 0,
+      fingers = {},
+      pinch = false,
+      thumbPose = null
+    } = {}) {
+      const rad = (tiltDeg * Math.PI) / 180;
+      const ux = Math.sin(rad);
+      const uy = -Math.cos(rad);
+      const rx = Math.cos(rad);
+      const ry = Math.sin(rad);
+      const pt = (along, side) => ({
+        x: wristX + ux * along * palmLength + rx * side * palmLength,
+        y: wristY + uy * along * palmLength + ry * side * palmLength,
+        z: 0
+      });
+
+      const lm = new Array(21);
+      lm[0] = pt(0, 0);
+
+      const placeFinger = (baseIdx, sideOffset, state = "extended") => {
+        lm[baseIdx] = pt(1.0, sideOffset);
+        if (state === "extended") {
+          lm[baseIdx + 1] = pt(1.45, sideOffset);
+          lm[baseIdx + 2] = pt(1.8, sideOffset);
+          lm[baseIdx + 3] = pt(2.1, sideOffset);
+        } else if (state === "flexed") {
+          lm[baseIdx + 1] = pt(1.18, sideOffset);
+          lm[baseIdx + 2] = pt(0.92, sideOffset + 0.03);
+          lm[baseIdx + 3] = pt(0.7, sideOffset + 0.02);
+        } else {
+          lm[baseIdx + 1] = pt(1.36, sideOffset);
+          lm[baseIdx + 2] = pt(1.5, sideOffset + 0.24);
+          lm[baseIdx + 3] = pt(1.45, sideOffset + 0.52);
+        }
+      };
+
+      placeFinger(5, -0.32, fingers.index || "extended");
+      placeFinger(9, 0.0, fingers.middle || "extended");
+      placeFinger(13, 0.3, fingers.ring || "extended");
+      placeFinger(17, 0.58, fingers.pinky || "extended");
+
+      if (thumbPose === "up") {
+        lm[1] = { x: wristX + 0.02, y: wristY - 0.02, z: 0 };
+        lm[2] = { x: wristX + 0.02, y: wristY - palmLength * 0.4, z: 0 };
+        lm[3] = { x: wristX + 0.02, y: wristY - palmLength * 0.95, z: 0 };
+        lm[4] = { x: wristX + 0.02, y: wristY - palmLength * 1.45, z: 0 };
+        return lm;
+      }
+
+      if (thumbPose === "down") {
+        lm[1] = { x: wristX - 0.02, y: wristY + 0.02, z: 0 };
+        lm[2] = { x: wristX - 0.02, y: wristY + palmLength * 0.4, z: 0 };
+        lm[3] = { x: wristX - 0.02, y: wristY + palmLength * 0.95, z: 0 };
+        lm[4] = { x: wristX - 0.02, y: wristY + palmLength * 1.45, z: 0 };
+        return lm;
+      }
+
+      const thumbState = fingers.thumb || "extended";
+      lm[1] = pt(0.32, -0.35);
+      lm[2] = pt(0.62, -0.58);
+      if (pinch) {
+        lm[6] = pt(1.32, -0.34);
+        lm[7] = pt(1.46, -0.44);
+        lm[8] = pt(1.42, -0.56);
+        lm[3] = pt(1.02, -0.68);
+        lm[4] = pt(1.26, -0.6);
+      } else if (thumbState === "extended") {
+        lm[3] = pt(0.92, -0.82);
+        lm[4] = pt(1.22, -1.04);
+      } else {
+        lm[3] = pt(0.85, -0.3);
+        lm[4] = pt(0.92, -0.05);
+      }
+      return lm;
+    }
+
+    const FIST = { thumb: "flexed", index: "flexed", middle: "flexed", ring: "flexed", pinky: "flexed" };
+    const ONE = { thumb: "flexed", index: "extended", middle: "flexed", ring: "flexed", pinky: "flexed" };
+    const TWO = { thumb: "flexed", index: "extended", middle: "extended", ring: "flexed", pinky: "flexed" };
+
+    const cases = [
+      {
+        name: "Sin manos devuelve NO_HANDS",
+        fn: async () => {
+          const r = evaluateHands([]);
+          assertEqual(r.symbol, "NO_HANDS");
+          assertEqual(r.immediateStop, false);
+          return "NO_HANDS confirmado";
+        }
+      },
+      {
+        name: "Mano izquierda: 8 desplazamientos (B, C, M, N, G, I, D, F), histéresis y puño reposo",
+        fn: async () => {
+          const uprightLm = buildSyntheticHand({ wristX: 0.35, wristY: 0.56, tiltDeg: 0 });
+          const cal = createNeutralCalibration(analyzeSingleHand(uprightLm, "Left", 0.96), 1000);
+
+          assertEqual(evaluateHands([{ handedness: "Left", handednessScore: 0.96, landmarks: uprightLm }], { calibration: cal }).symbol, "MOVE_FORWARD", "B");
+          assertEqual(evaluateHands([{ handedness: "Left", handednessScore: 0.95, landmarks: buildSyntheticHand({ tiltDeg: -90, fingers: FIST, thumbPose: "down" }) }], { calibration: cal }).symbol, "MOVE_BACKWARD", "C");
+          assertEqual(evaluateHands([{ handedness: "Left", handednessScore: 0.95, landmarks: buildSyntheticHand({ tiltDeg: -28 }) }], { calibration: cal }).symbol, "TURN_LEFT", "M");
+          assertEqual(evaluateHands([{ handedness: "Left", handednessScore: 0.95, landmarks: buildSyntheticHand({ tiltDeg: -15 }) }], { calibration: cal, previousSymbol: "TURN_LEFT" }).symbol, "TURN_LEFT", "histéresis M");
+          assertEqual(evaluateHands([{ handedness: "Left", handednessScore: 0.95, landmarks: buildSyntheticHand({ tiltDeg: 28 }) }], { calibration: cal }).symbol, "TURN_RIGHT", "N");
+          assertEqual(evaluateHands([{ handedness: "Left", handednessScore: 0.95, landmarks: buildSyntheticHand({ tiltDeg: -45, fingers: ONE }) }], { calibration: cal }).symbol, "STRAFE_LEFT", "G");
+          assertEqual(evaluateHands([{ handedness: "Left", handednessScore: 0.95, landmarks: buildSyntheticHand({ tiltDeg: 45, fingers: ONE }) }], { calibration: cal }).symbol, "STRAFE_RIGHT", "I");
+          assertEqual(evaluateHands([{ handedness: "Left", handednessScore: 0.95, landmarks: buildSyntheticHand({ tiltDeg: -28, fingers: TWO }) }], { calibration: cal }).symbol, "DIAG_LEFT", "D");
+          assertEqual(evaluateHands([{ handedness: "Left", handednessScore: 0.95, landmarks: buildSyntheticHand({ tiltDeg: 28, fingers: TWO }) }], { calibration: cal }).symbol, "DIAG_RIGHT", "F");
+          assertEqual(evaluateHands([{ handedness: "Left", handednessScore: 0.95, landmarks: buildSyntheticHand({ fingers: FIST }) }], { calibration: cal }).symbol, "NEUTRAL", "puño");
+          return "10 subcasos de desplazamiento (B,C,M,N,G,I,D,F + histéresis + reposo) aprobados";
+        }
+      },
+      {
+        name: "Mano derecha: 5 mecanismos (E pinza, H 1 dedo, K 2 dedos, L pulgar arriba, J palma abierta) y reposo",
+        fn: async () => {
+          assertEqual(evaluateHands([{ handedness: "Right", handednessScore: 0.94, landmarks: buildSyntheticHand({ pinch: true, fingers: { middle: "extended", ring: "extended", pinky: "extended" } }) }]).symbol, "MECH_LIGHTS", "E");
+          assertEqual(evaluateHands([{ handedness: "Right", handednessScore: 0.94, landmarks: buildSyntheticHand({ fingers: ONE }) }]).symbol, "MECH_POSTURE", "H");
+          assertEqual(evaluateHands([{ handedness: "Right", handednessScore: 0.94, landmarks: buildSyntheticHand({ fingers: TWO }) }]).symbol, "MECH_MUSIC", "K");
+          assertEqual(evaluateHands([{ handedness: "Right", handednessScore: 0.94, landmarks: buildSyntheticHand({ tiltDeg: 90, fingers: FIST, thumbPose: "up" }) }]).symbol, "MECH_SPIN_360", "L");
+          assertEqual(evaluateHands([{ handedness: "Right", handednessScore: 0.94, landmarks: buildSyntheticHand({ fingers: { thumb: "extended", index: "extended", middle: "extended", ring: "extended", pinky: "extended" } }) }]).symbol, "MECH_DEMO", "J");
+          assertEqual(evaluateHands([{ handedness: "Right", handednessScore: 0.94, landmarks: buildSyntheticHand({ fingers: FIST }) }]).symbol, "NEUTRAL", "puño der");
+          return "Los 5 mecanismos (E, H, K, L, J) + puño reposo aprobados";
+        }
+      },
+      {
+        name: "Ambos puños → STOP_BOTH_FISTS inmediato y gesto simultáneo → CONFLICT inmediato",
+        fn: async () => {
+          const fists = evaluateHands([
+            { handedness: "Left", handednessScore: 0.97, landmarks: buildSyntheticHand({ fingers: FIST }) },
+            { handedness: "Right", handednessScore: 0.97, landmarks: buildSyntheticHand({ fingers: FIST }) }
+          ]);
+          assertEqual(fists.symbol, "STOP_BOTH_FISTS");
+          assertEqual(fists.immediateStop, true);
+
+          const conflict = evaluateHands([
+            { handedness: "Left", handednessScore: 0.95, landmarks: buildSyntheticHand({ tiltDeg: 0 }) },
+            { handedness: "Right", handednessScore: 0.95, landmarks: buildSyntheticHand({ fingers: TWO }) }
+          ]);
+          assertEqual(conflict.symbol, "CONFLICT");
+          assertEqual(conflict.immediateStop, true);
+          return "Prioridad STOP y arbitraje de conflictos aprobados";
+        }
+      },
+      {
+        name: "Postura intermedia detectada como AMBIGUOUS",
+        fn: async () => {
+          const r = evaluateHands([{
+            handedness: "Right",
+            handednessScore: 0.9,
+            landmarks: buildSyntheticHand({ fingers: { thumb: "flexed", index: "mid", middle: "mid", ring: "flexed", pinky: "flexed" } })
+          }]);
+          assertEqual(r.symbol, "AMBIGUOUS");
+          return "AMBIGUOUS detectado correctamente";
+        }
+      },
+      {
+        name: "CommandController: confirmación 250 ms, anti-ráfagas, pérdida 200 ms, respuesta tardía y fallo canal",
+        fn: async () => {
+          const sentMoves = [];
+          let sentStops = 0;
+          let resolveSlowHttp;
+
+          const ctrl = new CommandController({
+            confirmMs: 250,
+            lossStopMs: 200,
+            localMode: false,
+            adapter: {
+              sendCommand: cmd => {
+                sentMoves.push(cmd.codigo);
+                return new Promise(resolve => { resolveSlowHttp = () => resolve({ status: 200, data: {} }); });
+              },
+              sendStop: async () => {
+                sentStops += 1;
+                return { status: 200, data: {} };
+              }
+            }
+          });
+
+          let threw = false;
+          try {
+            ctrl.armar({ apiReady: false, wsReady: true, authenticated: true, catalogReady: true });
+          } catch {
+            threw = true;
+          }
+          assertEqual(threw, true, "no armar sin API");
+
+          ctrl.actualizarCatalogo([
+            { id_comando: 1, nombre: "AVANZAR", codigo: "B", activo: true },
+            { id_comando: 9, nombre: "DEMO", codigo: "J", activo: true }
+          ]);
+          ctrl.armar({ apiReady: true, wsReady: true, authenticated: true, catalogReady: true });
+          assertEqual(ctrl.obtenerEstado().state, CONTROL_STATES.ARMED);
+
+          ctrl.actualizar({ symbol: "MOVE_FORWARD", immediateStop: false }, 1000);
+          ctrl.actualizar({ symbol: "MOVE_FORWARD", immediateStop: false }, 1200);
+          assertEqual(sentMoves.length, 0, "no enviar antes de 250 ms");
+
+          ctrl.actualizar({ symbol: "MOVE_FORWARD", immediateStop: false }, 1260);
+          ctrl.actualizar({ symbol: "MOVE_FORWARD", immediateStop: false }, 1400);
+          assertEqual(sentMoves.join(","), "B", "anti-ráfagas");
+
+          ctrl.actualizar({ symbol: "STOP_BOTH_FISTS", immediateStop: true, reason: "Ambos puños" }, 1500);
+          assertEqual(sentStops, 1, "STOP inmediato");
+
+          resolveSlowHttp();
+          await Promise.resolve();
+          assertEqual(ctrl.obtenerEstado().activeSymbol, "STOP", "ignorar respuesta tardía");
+
+          ctrl.actualizar({ symbol: "MECH_DEMO", immediateStop: false }, 2000);
+          ctrl.actualizar({ symbol: "MECH_DEMO", immediateStop: false }, 2260);
+          resolveSlowHttp();
+          await Promise.resolve();
+          assertEqual(sentMoves.join(","), "B,J");
+
+          ctrl.actualizar({ symbol: "NO_HANDS", immediateStop: false }, 2400);
+          ctrl.actualizar({ symbol: "NO_HANDS", immediateStop: false }, 2610);
+          assertEqual(sentStops, 2, "STOP por pérdida 200 ms");
+
+          ctrl.manejarFalloCanal("WSS desconectado", { canReachRest: false });
+          assertEqual(ctrl.obtenerEstado().state, CONTROL_STATES.ERROR);
+          assertEqual(ctrl.obtenerEstado().armed, false);
+          return "Confirmación, anti-ráfagas, STOP, epoch y fallo canal aprobados";
+        }
+      },
+      {
+        name: "createDefaultGestureConfig sobrescribe umbrales ajustables",
+        fn: async () => {
+          const cfg = createDefaultGestureConfig({ tiltAngleEnterDeg: 28, pinchEnterRatio: 0.35 });
+          assertEqual(cfg.tiltAngleEnterDeg, 28);
+          assertEqual(cfg.pinchEnterRatio, 0.35);
+          return "Umbrales personalizados verificados";
+        }
+      }
+    ];
+
+    const tbody = document.getElementById("results-body");
+    const badge = document.getElementById("summary-badge");
+    let passed = 0;
+
+    for (let i = 0; i < cases.length; i += 1) {
+      const c = cases[i];
+      const tr = document.createElement("tr");
+      const tdNum = document.createElement("td");
+      tdNum.textContent = String(i + 1);
+      const tdName = document.createElement("td");
+      tdName.textContent = c.name;
+      const tdStatus = document.createElement("td");
+      const tdDetail = document.createElement("td");
+
+      try {
+        const msg = await c.fn();
+        passed += 1;
+        const pill = document.createElement("span");
+        pill.className = "cat-pill cat-ok";
+        pill.textContent = "APROBADO";
+        tdStatus.appendChild(pill);
+        tdDetail.textContent = msg;
+      } catch (err) {
+        const pill = document.createElement("span");
+        pill.className = "cat-pill cat-stop";
+        pill.textContent = "FALLIDO";
+        tdStatus.appendChild(pill);
+        tdDetail.textContent = err.message || String(err);
+      }
+
+      tr.append(tdNum, tdName, tdStatus, tdDetail);
+      tbody.appendChild(tr);
+    }
+
+    badge.textContent = `${passed}/${cases.length} APROBADAS`;
+    badge.className = passed === cases.length ? "state-badge state-armed" : "state-badge state-error";
+    window.__SCARLETTE_CV_TEST_RESULT = { passed, total: cases.length };
+  </script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+# Secretos y configuración local
+.env
+.env.*
+*.pem
+*.key
+*.crt
+
+# Herramientas y cachés
+node_modules/
+.vercel/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
