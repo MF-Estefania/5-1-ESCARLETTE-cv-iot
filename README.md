@@ -1,7 +1,10 @@
-# SCARLETTE CV — Práctica 5.1: Visión por Computadora para IoT
+# SCARLETTE GESTOS — Práctica 5.1: Visión por Computadora para IoT
 
 Aplicación web independiente y modular de **visión por computadora** que detecta **21 puntos anatómicos por mano** con **MediaPipe Hand Landmarker**, interpreta gestos de ambas manos mediante geometría normalizada y valida la traducción a comandos contra las **21+ APIs REST y WebSockets seguros (WSS)** existentes en AWS.
 
+- **Sitio público HTTPS (Vercel):** https://5-1-escarlette-cv-iot.vercel.app/
+- **Pruebas unitarias en línea (landmarks sintéticos):** https://5-1-escarlette-cv-iot.vercel.app/tests/test-runner.html
+- **Repositorio GitHub:** https://github.com/MF-Estefania/5-1-ESCARLETTE-cv-iot
 - **Backend existente (sin modificar):** `https://api-terreneitor-km2026.duckdns.org`
 - **Documentación Swagger:** `https://api-terreneitor-km2026.duckdns.org/docs`
 - **Canal WebSocket seguro:** `wss://api-terreneitor-km2026.duckdns.org/ws/vehiculos/{id_vehiculo}?ticket={ticket}`
